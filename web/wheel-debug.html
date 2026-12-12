@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>바퀴 오또 디버그</title>
+<style>
+:root{
+  --bg:#f2f4f7; --panel:#fff; --fg:#18202b; --muted:#5e6875; --line:#d7dde5;
+  --go:#2463c9; --bad:#d23b2f; --ok:#1f8a52; --warn:#b26b00; --dim:#8a94a1; --song:#7b4fd6;
+  font-family:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{--bg:#12161c;--panel:#1c222b;--fg:#e9eef4;--muted:#9ea9b6;--line:#323b46;--go:#5e95ff;--bad:#ff6b5e;--ok:#4cc985;--warn:#f0a83a;--dim:#6b7684;--song:#a98bff;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);padding:16px}
+main{max-width:1100px;margin:0 auto;display:grid;gap:12px}
+h1{margin:0;font-size:22px} h2{margin:0;font-size:15px;color:var(--muted)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:10px;min-width:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select,input{font:inherit}
+button{font-size:15px;font-weight:600;border:0;border-radius:10px;padding:10px 12px;background:var(--line);color:var(--fg);cursor:pointer;min-height:42px}
+button:active{transform:scale(.97)} button:disabled{opacity:.4}
+button.p{background:var(--go);color:#fff} button.x{background:var(--bad);color:#fff} button.on{outline:3px solid var(--ok)}
+input[type=text]{padding:9px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+input[type=range]{flex:1;min-width:140px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.stat{background:var(--bg);border-radius:10px;padding:8px 10px;min-width:0}
+.stat b{display:block;font-size:19px;line-height:1.25;word-break:keep-all} .stat span{font-size:12px;color:var(--muted)}
+.bad{color:var(--bad)!important} .ok{color:var(--ok)!important} .warn{color:var(--warn)!important}
+canvas{width:100%;height:260px;background:var(--bg);border-radius:10px;display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:800px){.grid2{grid-template-columns:1fr}}
+.songs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.songs button{text-align:left;font-size:14px;min-height:38px;padding:8px 10px}
+.songs button.sel{background:var(--song);color:#fff}
+#log{font:12px/1.45 ui-monospace,Consolas,monospace;background:var(--bg);border-radius:8px;padding:8px;height:320px;overflow:auto;white-space:pre-wrap;margin:0}
+#log .t{color:var(--dim)} #log .tx{color:var(--go);font-weight:700} #log .boot{color:var(--bad);font-weight:700}
+#log .ack{color:var(--ok)} #log .tel{color:var(--dim)} #log .ev{color:var(--song);font-weight:700}
+#log.hideTel .tel{display:none}
+.hint{font-size:14px;line-height:1.6;margin:0;padding-left:20px}
+small{color:var(--muted)} code{font-size:13px}
+.val{min-width:64px;text-align:right;font-weight:700}
+.zone{position:relative;height:8px;margin:2px 8px 0;border-radius:4px;background:color-mix(in srgb,var(--bad) 35%,transparent)}
+.zone i{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--ok)}
+.zone b{position:absolute;top:-3px;bottom:-3px;background:var(--fg);opacity:.35;border-radius:3px}
+h3{margin:4px 0 0;font-size:14px}
+</style>
+<main>
+  <h1>바퀴 오또 디버그 <small>— 손 노래 · 초음파 · 고개 서보 · 바퀴</small></h1>
+
+  <section class="card">
+    <div class="row">
+      <button class="p" id="connUsb">💻 USB 연결</button>
+      <button id="connBt">📱 블루투스 연결</button>
+      <button id="disc" disabled>연결 끊기</button>
+      <button id="pick" title="다른 USB 포트를 목록에서 고르기">포트 다시 고르기</button>
+      <span id="status">연결 안 됨</span>
+    </div>
+    <small>PC 크롬 · 엣지에서 열기. USB는 목록에서 <b>COM8 USB Serial</b> (PC마다 번호가 다를 수 있어요 · 'USB-SERIAL CH340'으로 보이기도 해요). Bluetooth · HiPods · Buds 같은 건 로봇이 아니에요. 크루 화면 · 아두이노 시리얼 모니터는 닫아 주세요 (포트는 한 곳만 열려요). 펌웨어 <code>firmware/otto_wheel_crew</code>가 올라가 있어야 해요.</small>
+  </section>
+
+  <section class="card">
+    <div class="stats">
+      <div class="stat"><span>초음파 거리</span><b id="sDist">-</b></div>
+      <div class="stat"><span>손</span><b id="sHand">-</b></div>
+      <div class="stat"><span>센 수 → 노래</span><b id="sWaves">-</b></div>
+      <div class="stat"><span>로봇이 지금 하는 일</span><b id="sState">-</b></div>
+      <div class="stat"><span>전압 (보드 5V)</span><b id="sVcc">-</b></div>
+      <div class="stat"><span>최저 전압</span><b id="sMin">-</b></div>
+      <div class="stat"><span>재시작 (이 페이지에서)</span><b id="sBoots">0</b></div>
+      <div class="stat"><span>로봇 신호 (방금 = 연결 잘 됨)</span><b id="sAge">-</b></div>
+    </div>
+    <canvas id="chart" width="1000" height="260"></canvas>
+    <small>검은 선 = 초음파 거리(cm, 60 넘으면 맨 위 · 회색 점 = 반사 없음). <b style="color:var(--go)">파란 점선</b> = 이 아래로 오면 '손 있음', <b style="color:var(--warn)">주황 점선</b> = 손이 있다가 이 위로 빠지면 '1번'. 초록 칠 = 손 있음, 초록 세로줄 = 셈, 보라 = 노래 확정, 빨강 = 멈춤 · 재시작. 최근 20초.</small>
+    <ol class="hint">
+      <li>센서(눈 두 개) 앞 <b>5~10cm</b>까지 손을 넣으면 거리가 파란 선 아래로 내려가고 초록이 칠해져요.</li>
+      <li>손을 <b>20cm 넘게</b> 빼면 주황 선을 넘으면서 1번 세요. 천천히, 1초에 1번 정도.</li>
+      <li>마지막으로 뺀 뒤 <b>2.5초</b> 기다리면 확정 → 로봇이 번호만큼 고개를 까딱하고 춤을 시작해요.</li>
+      <li>춤추는 중 센서 바로 앞(10cm 안)에 손을 <b>1초</b> 대고 있으면 멈춰요.</li>
+    </ol>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>손 노래</h2>
+      <div class="row"><button id="songOn" data-c="song on">켜기</button><button id="songOff" data-c="song off">끄기</button><button class="x" data-c="song stop">춤 멈춤</button><button data-c="song">상태 묻기</button></div>
+      <div class="row"><small>손 있음 거리</small><input type="range" id="near" min="5" max="30" step="1" value="12"><span class="val" id="nearV">12cm</span></div>
+      <small>손이 이 거리 안에 오면 '손 있음'. 센서에 손을 너무 붙이면(2~3cm) 값이 안 나올 수 있어요.</small>
+      <h2>노래 바로 틀기 <small>— 손 대신 번호로 (크루 화면 곡 카드 순서)</small></h2>
+      <div class="songs" id="songs"></div>
+    </section>
+
+    <section class="card">
+      <h2>고개 서보 <small>— 왼쪽 · 오른쪽은 모두 로봇 <b>뒤에서</b> 볼 때 · 위에서부터 차례로</small></h2>
+      <div class="row"><button id="headFront">고개 정면으로</button><button class="x" data-c="off">서보 힘 빼기</button></div>
+      <h3>① 새 서보로 바꿀 때만 <small>— 평소엔 누르지 마세요 · 저장된 영점이 0으로 지워져요</small></h3>
+      <div class="row"><button id="init" disabled>새 서보: 영점 지우고 서보 90도로</button></div>
+      <small>비피랩 초기화와 같아요. 고개를 서보에서 <b>뺀 상태</b>에서만 눌러요 → 서보가 90도에 서면 고개를 정면으로 꽂아요. 고개가 이미 정면으로 꽂혀 있으면 쓸 일이 없어요.</small>
+      <h3>② 정면 맞추기 <small>— 끼웠는데 조금 비뚤면</small></h3>
+      <div class="row"><small>영점</small><input type="range" id="trim" min="-60" max="60" step="1" value="0" disabled><span class="val" id="trimV">-</span></div>
+      <div class="row"><button id="trimL" disabled>◀ 왼쪽으로 1도</button><button id="trimR" disabled>오른쪽으로 1도 ▶</button><button id="trim0" disabled>영점 0으로</button></div>
+      <small>슬라이더를 끌면 고개가 그쪽으로 돌아요. 몸통과 일자가 되는 곳에서 손을 떼면 저장돼요 (꺼도 기억).</small>
+      <h3>③ 끝 찾기 <small>— 고개가 몸이나 선에 닿는 곳</small></h3>
+      <div class="row"><small>고개 돌리기</small><div style="flex:1;min-width:140px"><input type="range" id="head" min="-85" max="85" step="1" value="0" style="width:100%"><div class="zone"><b id="zoneXL" style="left:0;width:0"></b><i id="zoneI"></i><b id="zoneXR" style="right:0;width:0"></b></div></div><span class="val" id="headV">정면</span></div>
+      <small id="reachV"></small>
+      <div class="row"><button id="headC">정면</button><button id="saveL" disabled>◀ 여기를 왼쪽 끝으로</button><button id="saveR" disabled>여기를 오른쪽 끝으로 ▶</button></div>
+      <div class="row"><small>저장된 끝</small><b id="endsV">-</b><button id="goL" disabled>◀ 왼쪽 끝 확인</button><button id="goR" disabled>오른쪽 끝 확인 ▶</button></div>
+      <small>슬라이더는 끝 제한 없이 1도씩 천천히 움직여요. 몸에 닿기 <b>조금 전</b>에 멈추고 '여기를 … 끝으로'. 양쪽 다 해요. <b>지잉 소리</b>가 나면 바로 '서보 힘 빼기' → 그보다 안쪽을 끝으로. 초록 띠 = 춤 · 고개 신호가 움직이는 곳 (기본 양쪽 35도).</small>
+    </section>
+
+    <section class="card">
+      <h2>바퀴</h2>
+      <div class="row"><button class="p" data-c="w 1">⬆ 앞</button><button class="p" data-c="b 1">⬇ 뒤</button><button class="p" data-c="l 1">↺ 왼쪽</button><button class="p" data-c="r 1">↻ 오른쪽</button><button class="x" data-c="x">■ 멈춤</button></div>
+      <div class="row"><small>최고 속도</small><input type="range" id="vmax" min="10" max="100" step="5" value="10"><span class="val" id="vmaxV">10%</span></div>
+      <small>USB 전원만이면 10~40%. 빠르면 전압이 떨어져 재시작할 수 있어요(위 전압 · 재시작 칸 확인). 건전지를 달면 100%까지.</small>
+      <div class="row"><button data-c="wheels off">바퀴 끄고 고개만</button><button data-c="wheels on">바퀴 켜기</button><button data-c="dist">거리 · 바닥 센서</button><button data-c="show">설정 보기</button></div>
+    </section>
+
+    <section class="card">
+      <h2>로그 <small>— ← 로봇이 보낸 줄 · → 보낸 명령</small></h2>
+      <div class="row"><label><input type="checkbox" id="showTel"> 초음파 값(#U)도 보기</label><button id="clear">지우기</button></div>
+      <div class="row"><input type="text" id="cmd" placeholder="직접 명령 (예: song 3, near 10, ht 6, v 30)" style="flex:1;min-width:0"><button id="sendb">보내기</button></div>
+      <pre id="log" class="hideTel"></pre>
+    </section>
+  </div>
+</main>
+<script type="module">
+// 곡 이름: otto-music.js에서 (파일을 더블클릭해 file://로 열면 못 읽으니 그때는 아래 목록)
+const FALLBACK = ['REDRED', 'NEON', '연애의 조건', 'BAD', 'APT.', 'Super Shy', 'Hype Boy', 'LOVE DIVE', 'Dynamite', 'Butter', '뚜두뚜두'].map(name => ({ name }));
+let CATALOG = FALLBACK;
+try { CATALOG = (await import('./otto-music.js')).CATALOG || FALLBACK; } catch (e) {}
+const $ = id => document.getElementById(id);
+const IN_CLAUDE = /Claude\//.test(navigator.userAgent);   // Claude 앱 안 브라우저: 포트 고르는 창이 안 뜸
+const NOT_HERE = '⚠ 여기(Claude 앱 안 브라우저)서는 포트 고르는 창이 안 떠요 → PC 크롬이나 엣지 주소창에 이 주소를 붙여 넣어 열어 주세요: ' + location.href;
+if (IN_CLAUDE) setTimeout(() => setStatus(NOT_HERE, 'warn'));
+else if (!navigator.serial) setTimeout(() => setStatus('⚠ 이 브라우저는 USB 시리얼을 못 써요 → PC 크롬이나 엣지로 열어 주세요', 'warn'));
+const SPP = '00001101-0000-1000-8000-00805f9b34fb';
+const STATES = ['✋ 손 기다리는 중', '노래 골랐음 · 크루 화면 기다림', '크루 화면이 춤 지휘', '고개로 4박 세는 중', '혼자 춤추는 중'];
+const STATE_TEXT = { '듣는 중': 0, '화면 기다림': 1, '화면이 지휘': 2, '4박 세는 중': 3, '혼자 춤': 4 };   // 펌웨어 'song' 대답 → STATES
+let port = null, writer = null, lastRx = 0, boots = 0, minV = 0, trim = null, endL = null, endR = null, connAt = 0, inited = false;
+const samples = [], marks = [];   // samples: {t,f,near,waves,inCm,outCm} · marks: {t,kind,label}
+const WINDOW = 20000;
+
+// ── 노래 버튼 (크루 화면 곡 카드 순서 = 로봇 번호) ──
+$('songs').innerHTML = CATALOG.map((s, i) => `<button data-c="song ${i + 1}" data-i="${i + 1}">${i + 1}. ${s.name}</button>`).join('');
+const markSong = n => document.querySelectorAll('#songs button').forEach(b => b.classList.toggle('sel', +b.dataset.i === n));
+
+// ── 연결 ──
+$('connUsb').onclick = () => connect(false);
+$('connBt').onclick = () => connect(true);
+$('disc').onclick = () => disconnect();
+$('pick').onclick = () => connect(false, true);
+// 탭 하나만 포트를 씀: 새 탭이 연결하려 하면 다른 탭은 연결을 놓음 (크롬에 이 화면이 여러 개 열려 있어도 막히지 않게)
+const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wheel-debug') : null;
+if (bc) bc.onmessage = e => { if (e.data === 'connecting' && writer) { disconnect().then(() => setStatus('다른 탭에서 연결해서, 이 탭은 연결을 넘겼어요', 'warn')); } };
+async function connect(bt, pick = false) {
+  try {
+    if (!navigator.serial) throw new Error('이 브라우저는 시리얼을 못 써요 (PC 크롬 · 엣지)');
+    port = null;
+    if (!bt && !pick) {   // 전에 이 화면에서 고른 USB 포트가 하나면 목록 없이 바로
+      const usb = (await navigator.serial.getPorts()).filter(p => p.getInfo().usbVendorId);
+      if (usb.length === 1) port = usb[0];
+    }
+    if (!port) port = bt ? await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP], filters: [{ bluetoothServiceClassId: SPP }] })
+                         : await navigator.serial.requestPort({ filters: [0x1a86,0x2341,0x2a03,0x0403,0x10c4,0x067b].map(usbVendorId => ({ usbVendorId })) });   // USB 보드만 (CH340 · 아두이노 · FTDI · CP210x · PL2303)
+    setStatus('포트 여는 중…');
+    if (bc) { bc.postMessage('connecting'); await new Promise(r => setTimeout(r, 400)); }   // 다른 탭이 놓을 시간
+    await Promise.race([port.open({ baudRate: 9600 }),
+      new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('5초 동안 안 열림'), { name: 'TimeoutError' })), 5000))]);
+    writer = port.writable.getWriter();
+    setStatus((bt ? '블루투스' : 'USB') + ' 연결됨 — 로봇 대답 기다리는 중…');
+    $('disc').disabled = false; $('connUsb').disabled = $('connBt').disabled = $('pick').disabled = true; $('init').disabled = false;
+    connAt = performance.now(); inited = false;
+    readLoop();
+    setTimeout(() => { if (!inited) init(); }, 2600);   // USB는 열면 보드가 다시 켜짐(#B가 오면 그때 init), 블루투스는 안 켜짐
+  } catch (e) {
+    const why = e.name === 'NotFoundError'
+      ? (IN_CLAUDE ? NOT_HERE : '포트를 안 골랐어요. 목록에 CH340이 없으면 USB 선을 뺐다 다시 꽂아 보세요')
+      : e.name === 'TimeoutError'
+      ? '⚠ 포트가 멈춰서 안 열려요 → 로봇 USB 선을 PC에서 뺐다가 3초 뒤 다시 꽂고, 이 페이지를 새로 고침(F5)한 뒤 다시 눌러 주세요'
+      : e.name === 'NetworkError' || e.name === 'InvalidStateError'
+      ? '포트를 못 열었어요 — 크루 화면 · 아두이노 시리얼 모니터 · 다른 탭이 COM 포트를 쓰고 있으면 닫고 다시 눌러 주세요'
+      : '연결 실패: ' + e.message;
+    setStatus(why, 'bad');
+    try { port && port.close(); } catch (_) {}
+    port = writer = null;
+  }
+}
+async function disconnect() {
+  try { send('hand off'); await new Promise(r => setTimeout(r, 150)); writer && writer.releaseLock(); await port.close(); } catch (e) {}
+  port = writer = null; $('disc').disabled = true; $('connUsb').disabled = $('connBt').disabled = $('pick').disabled = false; setStatus('연결 끊음');
+  ['init', 'saveL', 'saveR', 'goL', 'goR'].forEach(id => $(id).disabled = true);
+}
+function init() { inited = true; ['hand on', 'show', 'song', 'ht', 'hs', 'dbg'].forEach((c, i) => setTimeout(() => send(c), i * 120)); }
+const enc = new TextEncoder(); let q = Promise.resolve();
+function send(c) {
+  if (!writer) return;
+  if (c !== 'dbg') { log('→ ' + c, 'tx'); marks.push({ t: performance.now(), kind: 'tx', label: '' }); }
+  q = q.then(() => writer.write(enc.encode(c + '\n'))).catch(e => setStatus('보내기 실패: ' + e.message, 'bad'));
+}
+async function readLoop() {
+  const dec = new TextDecoderStream(); port.readable.pipeTo(dec.writable).catch(() => {});
+  const rd = dec.readable.getReader(); let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await rd.read(); if (done) break; buf += value; let i;
+      while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) onLine(l); }
+    }
+  } catch (e) {}
+  if (port) setStatus('연결 끊김', 'bad');
+}
+setInterval(() => { if (writer && inited) send('dbg'); }, 2000);   // 전압 (보기만 하는 명령이라 손 세기를 방해하지 않음)
+
+// ── 로봇이 보낸 줄 ──
+function onLine(l) {
+  const now = performance.now(); lastRx = now; let m;
+  if ((m = l.match(/^#U (\d+) ([01]) (\d+) (\d+) (\d+)/))) {
+    const s = { t: now, f: +m[1], near: m[2] === '1', waves: +m[3], inCm: +m[4], outCm: +m[5] };
+    samples.push(s); while (samples.length && samples[0].t < now - WINDOW - 2000) samples.shift();
+    $('sDist').textContent = s.f >= 999 ? '반사 없음' : s.f + 'cm';
+    $('sHand').textContent = s.near ? '✋ 있음' : '없음'; $('sHand').className = s.near ? 'ok' : '';
+    log(l, 'tel'); return;
+  }
+  if ((m = l.match(/^#W (\d+)/))) {
+    const n = +m[1]; marks.push({ t: now, kind: n ? 'w' : 'cancel', label: n ? String(n) : '취소' });
+    $('sWaves').textContent = n ? `${n} · ${CATALOG[n - 1] ? CATALOG[n - 1].name : '?'}` : '취소'; markSong(n);
+    log('← ' + l + (n ? `  (${n}번 ${CATALOG[n - 1] ? CATALOG[n - 1].name : ''})` : '  (취소)'), 'ev'); return;
+  }
+  if ((m = l.match(/^#SONG (\d+) (\S+)/))) {
+    const n = +m[1]; marks.push({ t: now, kind: 'song', label: '♪' + n });
+    $('sWaves').textContent = `✔ ${n} · ${CATALOG[n - 1] ? CATALOG[n - 1].name : m[2]}`; markSong(n); log('← ' + l, 'ev'); return;
+  }
+  if (l.startsWith('#STOP')) { marks.push({ t: now, kind: 'stop', label: '멈춤' }); log('← ' + l, 'ev'); return; }
+  if ((m = l.match(/^#S (\d)/))) { $('sState').textContent = STATES[+m[1]] || m[1]; log('← ' + l + '  (' + (STATES[+m[1]] || '') + ')', 'ev'); return; }
+  if (l.startsWith('#B')) {   // USB로 열면 보드가 한 번 다시 켜짐 → 연결 직후 4초 안의 #B는 재시작으로 안 셈
+    if (performance.now() - connAt > 4000) { boots++; $('sBoots').textContent = boots; $('sBoots').className = 'bad'; marks.push({ t: now, kind: 'boot', label: '재시작' }); setStatus('⚠ 로봇이 재시작했어요 — 전압이 떨어졌거나(서보가 버팀 · 바퀴가 빠름) 선이 흔들렸을 수 있어요', 'warn'); }
+    else setStatus('연결 OK · 로봇이 대답해요', 'ok');
+    log('← ' + l, 'boot'); setTimeout(init, 400); return;
+  }
+  if ((m = l.match(/전압 (\d+)mV, 최저 (\d+)mV/))) {
+    const v = +m[1] / 1000; minV = minV ? Math.min(minV, v) : v;
+    $('sVcc').textContent = v.toFixed(2) + 'V'; $('sVcc').className = v < 4.3 ? 'bad' : v < 4.6 ? 'warn' : 'ok';
+    $('sMin').textContent = minV.toFixed(2) + 'V'; $('sMin').className = minV < 4.3 ? 'bad' : minV < 4.6 ? 'warn' : '';
+    return;   // 2초마다 오니 로그에는 안 씀
+  }
+  if (!inited && /otto_wheel_crew/.test(l)) setStatus('연결 OK · 로봇이 대답해요', 'ok');
+  if ((m = l.match(/손 노래 (켬|끔)/))) { $('songOn').classList.toggle('on', m[1] === '켬'); $('songOff').classList.toggle('on', m[1] === '끔'); }
+  if ((m = l.match(/손을 (\d+)cm 안에/))) { $('near').value = m[1]; $('nearV').textContent = m[1] + 'cm'; }
+  if ((m = l.match(/지금 (듣는 중|화면 기다림|화면이 지휘|4박 세는 중|혼자 춤)/))) $('sState').textContent = STATES[STATE_TEXT[m[1]]];
+  if ((m = l.match(/고개 영점 (-?\d+)/))) { trim = +m[1]; showTrim(); }
+  if ((m = l.match(/고개 끝 왼쪽 (\d+) 오른쪽 (\d+)/))) { endL = +m[1]; endR = +m[2]; showEnds(); }
+  else if ((m = l.match(/고개 범위 ±(\d+)/))) { endL = endR = +m[1]; showEnds(); }   // 예전 펌웨어
+  if ((m = l.match(/최고 속도 (\d+)%/))) { $('vmax').value = m[1]; $('vmaxV').textContent = m[1] + '%'; }
+  if (!inited && /^#/.test(l) === false && performance.now() - connAt > 300) setStatus('연결 OK · 로봇이 대답해요', 'ok');
+  log('← ' + l, /^>/.test(l) ? 'ack' : '');
+}
+
+// ── 조작 ──
+document.addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) send(b.dataset.c); });
+$('sendb').onclick = () => { const c = $('cmd').value.trim(); if (c) { send(c); $('cmd').value = ''; } };
+$('cmd').onkeydown = e => { if (e.key === 'Enter') $('sendb').click(); };
+$('near').oninput = () => $('nearV').textContent = $('near').value + 'cm';
+$('near').onchange = () => send('near ' + $('near').value);
+let headT = 0;
+// 고개: 화면 값 d = 뒤에서 볼 때 오른쪽(+) · 왼쪽(−) 도. 펌웨어 각도는 클수록 로봇 왼쪽 → 90 − d
+const lr = d => d === 0 ? '정면' : d > 0 ? '오른쪽 ' + d + '°' : '왼쪽 ' + (-d) + '°';
+// 서보는 2~178도까지만 돌아요 (펌웨어 제한). 정면 = 서보 90 + 영점 → 정면에서 왼쪽으로 88 − 영점, 오른쪽으로 88 + 영점까지
+function reach() { const t = trim ?? 0; return { L: Math.max(0, Math.min(85, 88 - t)), R: Math.max(0, Math.min(85, 88 + t)) }; }
+function showReach() {
+  const { L, R } = reach(), pos = d => (d + 85) / 170 * 100;
+  $('zoneXL').style.width = pos(-L) + '%'; $('zoneXR').style.width = (100 - pos(R)) + '%';
+  let t = `서보가 갈 수 있는 곳: 왼쪽 ${L}° · 오른쪽 ${R}° (회색 = 서보가 못 가는 곳. 서보는 180°까지만 돌아서, 영점만큼 한쪽이 짧아져요)`;
+  if (Math.min(L, R) < 60) t += ` → ${L < R ? '왼쪽' : '오른쪽'}을 더 보려면 고개를 다시 꽂아야 해요: 고개를 빼고 ① 버튼으로 서보를 90°에 세운 뒤 정면으로 꽂으면 양쪽 다 85°까지 가요.`;
+  $('reachV').textContent = t;
+}
+function headSet(d) {   // head 명령은 끝 찾기용: 펌웨어가 끝 제한 없이 1도씩 천천히 움직임
+  const { L, R } = reach();
+  d = Math.max(-L, Math.min(R, d));
+  $('head').value = d; $('headV').textContent = lr(d) + (d && (d === -L || d === R) ? ' (서보 끝)' : '');
+  $('saveL').disabled = !(d < 0 && writer); $('saveR').disabled = !(d > 0 && writer);
+  clearTimeout(headT); headT = setTimeout(() => send('head ' + (90 - d)), 120);
+}
+function showEnds() {   // 화면 왼쪽(−) = 로봇 왼쪽 끝 endL, 화면 오른쪽(+) = 로봇 오른쪽 끝 endR
+  $('endsV').textContent = `왼쪽 ${endL}° · 오른쪽 ${endR}°`;
+  const pos = d => (d + 85) / 170 * 100;
+  $('zoneI').style.left = pos(-endL) + '%'; $('zoneI').style.width = (pos(endR) - pos(-endL)) + '%';
+  $('goL').disabled = $('goR').disabled = !writer;
+}
+$('head').oninput = () => headSet(+$('head').value);
+$('headC').onclick = () => headSet(0);
+$('saveL').onclick = () => { const d = +$('head').value; if (d < 0) send('hl ' + (-d)); };
+$('saveR').onclick = () => { const d = +$('head').value; if (d > 0) send('hr ' + d); };
+$('goL').onclick = () => headSet(-(endL ?? 35));
+$('goR').onclick = () => headSet(endR ?? 35);
+$('headFront').onclick = () => headSet(0);   // 저장된 영점 그대로 정면
+$('init').onclick = () => {   // 영점 0이면 '정면' = 서보 90도. 저장된 영점을 지우니 한 번 더 물어봄
+  if (!confirm(`저장된 영점(${trim === null ? '?' : lr(-trim)})이 0으로 지워져요.
+새 서보로 바꿔서 고개를 뺀 상태일 때만 하세요. 할까요?`)) return;
+  send('ht 0'); headSet(0);
+};
+// 영점: 펌웨어 ht는 + = 로봇 왼쪽 → 화면 슬라이더는 −ht (오른쪽으로 끌면 고개도 오른쪽)
+let trimT = 0;
+function showTrim() {
+  $('trim').value = -trim; $('trimV').textContent = trim === 0 ? '0°' : lr(-trim); showReach();
+  ['trim', 'trimL', 'trimR', 'trim0'].forEach(id => $(id).disabled = false);
+}
+function trimSet(t) {
+  if (trim === null) { send('ht'); return; }   // 아직 지금 영점을 모르면 먼저 물어봄
+  trim = Math.max(-60, Math.min(60, t)); showTrim();
+  $('head').value = 0; $('headV').textContent = '정면';
+  clearTimeout(trimT); trimT = setTimeout(() => { send('head 90'); send('ht ' + trim); }, 150);
+}
+$('trim').oninput = () => trimSet(-$('trim').value);
+$('trimL').onclick = () => trimSet(trim + 1);
+$('trimR').onclick = () => trimSet(trim - 1);
+$('trim0').onclick = () => trimSet(0);
+$('vmax').oninput = () => $('vmaxV').textContent = $('vmax').value + '%';
+$('vmax').onchange = () => send('v ' + $('vmax').value);
+$('showTel').onchange = () => $('log').classList.toggle('hideTel', !$('showTel').checked);
+$('clear').onclick = () => { $('log').innerHTML = ''; };
+
+// ── 상태 · 로그 ──
+function setStatus(t, cls = '') { $('status').textContent = t; $('status').className = cls; }
+const t0 = performance.now();
+function log(text, cls = '') {
+  const el = $('log'), atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+  const row = document.createElement('span'); row.className = cls;
+  row.innerHTML = `<span class="t">${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}</span> `; row.append(text + '\n');
+  el.append(row); while (el.childNodes.length > 600) el.firstChild.remove();
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+setInterval(() => {
+  if (!lastRx) return; const a = (performance.now() - lastRx) / 1000;
+  $('sAge').textContent = a < 1 ? '방금' : a.toFixed(0) + '초 전'; $('sAge').className = a > 5 ? 'bad' : '';
+}, 500);
+
+// ── 그래프 ──
+const cv = $('chart'), g = cv.getContext('2d'), YMAX = 60;
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function draw() {
+  const W = cv.width, H = cv.height, now = performance.now(), L = 36, R = 8, T = 10, B = 22;
+  const x = t => L + (W - L - R) * (1 - (now - t) / WINDOW), y = cm => T + (H - T - B) * (1 - Math.min(cm, YMAX) / YMAX);
+  g.clearRect(0, 0, W, H); g.font = '12px system-ui'; g.lineWidth = 1;
+  g.fillStyle = css('--dim'); g.strokeStyle = css('--line');
+  for (const cm of [0, 10, 20, 30, 40, 50, 60]) { g.beginPath(); g.moveTo(L, y(cm)); g.lineTo(W - R, y(cm)); g.stroke(); g.fillText(cm + (cm === YMAX ? '+' : ''), 4, y(cm) + 4); }
+  const vis = samples.filter(s => s.t >= now - WINDOW);
+  // 손 있음 칠하기
+  g.fillStyle = css('--ok') + '33';
+  for (let i = 0; i < vis.length; i++) if (vis[i].near) {   // 이어진 '손 있음' 구간을 한 덩어리로
+    let j = i; while (j + 1 < vis.length && vis[j + 1].near) j++;
+    const end = j + 1 < vis.length ? vis[j + 1].t : now;
+    g.fillRect(x(vis[i].t), T, x(end) - x(vis[i].t), H - T - B); i = j;
+  }
+  // 들어오는 선 · 나가는 선
+  const step = (key, color) => { g.strokeStyle = color; g.setLineDash([6, 4]); g.lineWidth = 2; g.beginPath();
+    vis.forEach((s, i) => { const px = x(s.t), py = y(s[key]); if (i) g.lineTo(px, py); else g.moveTo(px, py); }); g.stroke(); g.setLineDash([]); };
+  step('inCm', css('--go')); step('outCm', css('--warn'));
+  // 거리
+  g.strokeStyle = css('--fg'); g.lineWidth = 2; g.beginPath(); let pen = false;
+  for (const s of vis) { if (s.f >= 999) { pen = false; continue; } const px = x(s.t), py = y(s.f); if (pen) g.lineTo(px, py); else g.moveTo(px, py); pen = true; }
+  g.stroke();
+  g.fillStyle = css('--dim'); for (const s of vis) if (s.f >= 999) g.fillRect(x(s.t) - 1.5, T, 3, 3);
+  // 표시
+  const col = { w: css('--ok'), song: css('--song'), stop: css('--bad'), boot: css('--bad'), cancel: css('--warn'), tx: css('--go') };
+  for (const m of marks) {
+    if (m.t < now - WINDOW) continue; const px = x(m.t);
+    g.strokeStyle = col[m.kind]; g.lineWidth = m.kind === 'boot' ? 4 : m.kind === 'tx' ? 1 : 2;
+    g.beginPath(); g.moveTo(px, m.kind === 'tx' ? H - B - 10 : T); g.lineTo(px, H - B); g.stroke();
+    if (m.label) { g.fillStyle = col[m.kind]; g.font = 'bold 13px system-ui'; g.fillText(m.label, px + 3, T + 14); g.font = '12px system-ui'; }
+  }
+  while (marks.length && marks[0].t < now - WINDOW - 2000) marks.shift();
+  g.fillStyle = css('--dim'); g.fillText('20초 전', L, H - 6); g.fillText('지금', W - R - 26, H - 6);
+  if (!vis.length) { g.fillStyle = css('--muted'); g.font = '15px system-ui'; g.fillText(port ? '초음파 값을 기다리는 중… (손 노래가 꺼져 있으면 "켜기")' : '연결하면 여기에 초음파 거리가 그려져요', L + 20, H / 2); }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>

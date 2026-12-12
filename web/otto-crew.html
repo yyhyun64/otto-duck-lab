@@ -358,6 +358,7 @@ async function cmd(m,c){ if(m.kind!=='real'||!m.on) return; if(!/^n /.test(c)) l
 
 // ── 연결: JDY-31 클래식 블루투스(SPP) → Web Serial. 오또 한 대 = 포트 하나 ──
 const SPP='00001101-0000-1000-8000-00805f9b34fb';
+const USB_IDS=[0x1a86,0x2341,0x2a03,0x0403,0x10c4,0x067b];   // USB 시리얼 칩: CH340 · 아두이노 · FTDI · CP210x · PL2303. 블루투스 COM 포트를 고르면 열다가 멈춰서 목록에서 뺌
 // 연결이 안 될 때 이유를 쉬운 말로 (OTTO LIVE와 같은 말)
 function whyFail(e,bt){ const m=(e&&e.message)||String(e);
   if(e&&e.name==='NotFoundError') return '포트를 고르지 않았어요.';
@@ -371,7 +372,10 @@ async function connectReal(bt){
     if(!navigator.serial) throw new Error('이 브라우저는 시리얼을 못 써요 (PC 크롬·엣지)');
     let port; if(bt){ try{ port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP],filters:[{bluetoothServiceClassId:SPP}]}); }
       catch(e){ if(e.name==='NotFoundError') throw e; port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP]}); } }
-    else port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP]});   // USB: 목록에서 USB-SERIAL CH340 (COMx)
+    else {   // USB: 전에 허락한 USB 포트가 하나면 목록 없이 바로 씀 (디버그 화면에서 고른 포트도 같이 써요), 아니면 목록에서 USB-SERIAL CH340 (COMx)
+      const usb=(await navigator.serial.getPorts()).filter(p=>p.getInfo().usbVendorId&&!crew.some(m=>m.port===p));
+      port=usb.length===1?usb[0]:await navigator.serial.requestPort({filters:USB_IDS.map(usbVendorId=>({usbVendorId}))});   // 목록에 USB 보드만 (블루투스 COM은 안 보이게)
+      if('BroadcastChannel' in window){ new BroadcastChannel('wheel-debug').postMessage('connecting'); await new Promise(r=>setTimeout(r,400)); } }   // 바퀴 디버그 화면이 포트를 쥐고 있으면 놓게
     if(crew.some(m=>m.port===port)) throw new Error('이미 크루에 있는 오또예요');
     await port.open({baudRate:9600});
     const w=port.writable.getWriter(), m=addMember('real',d=>w.write(d)); if(!m){ await port.close(); return; }
@@ -383,6 +387,9 @@ async function connectReal(bt){
         if(!l.startsWith('#')||l.startsWith('#B')) logLine(m,'←',l);
         if(!l.startsWith('#')){ m.saw=(m.saw||'')+l+'\n'; (m.log=m.log||[]).push(l); if(m.log.length>6) m.log.shift(); const v=l.match(/전압 (\d+)mV/); if(v) m.mv=(v[1]/1000).toFixed(2)+'V'; renderCrew(); } else if(first) renderCrew();
         if(l.startsWith('#A ')){ const n=l.slice(3).split(' ').map(Number); if(n.slice(0,4).every(Number.isFinite)){ m.ang=n.slice(0,4); m.lastA=performance.now(); } }
+        else if(l.startsWith('#W ')){ const w=+l.slice(3); say(w?`✋ ${w}${MY[w-1]?' · '+MY[w-1].name:''}`:'✋ 취소'); }   // 바퀴 오또: 손 흔든 수
+        else if(l.startsWith('#SONG ')){ logLine(m,'←',l); songFromRobot(m,l); }
+        else if(l.startsWith('#STOP')){ logLine(m,'←',l); if(show){ stop(); say('✋ 멈춤'); } }
         else if(l.startsWith('#B ')) status(m.name+' 재시작됨 (전원 확인)'); } } }
       catch(e){} m.on=false; renderCrew(); status(m.name+' 연결 끊김'); })();
     m.via=bt?'블루투스':'USB'; renderCrew(); say(m.name+' 크루 합류! 💗'); cmd(m,'e heart'); cmd(m,store.get('safe',true)?'safe 60':'safe off'); cmd(m,'dbg');   // dbg(인자 없음) → "> 디버그 기록 …, 지금 전압 …mV" 대답
@@ -392,6 +399,10 @@ async function connectReal(bt){
       else status(`${m.name} 연결 OK · ${m.via} · 명령이 닿아요${m.mv?' · 전압 '+m.mv:''} — 곡 카드를 누르면 같이 춤춰요`); },3000);
   }catch(e){ status('오또 연결 실패: '+whyFail(e,bt)); say('연결이 안 됐어 — 아래 글을 봐 줘'); }
 }
+// 바퀴 오또가 초음파 앞 손 흔들기로 고른 노래 (#SONG <번호> <key>, 번호 = 곡 카드 순서) → 그 카드를 누른 것처럼 음악 + 크루 모두 춤
+function songFromRobot(m,l){ const [,n,key]=l.split(' '); let j=MY.findIndex(x=>x.key===key); if(j<0) j=+n-1;
+  if(!MY[j]){ status(`${m.name}: ${n}번 노래가 곡 목록에 없어요`); return; }
+  sel.song=SONGS.length+j; store.set('song',sel.song); markSong(); myShow(); say(`✋ ${m.name} → ${n}번 ${MY[j].name}`); $('play').click(); }
 $('addSim').onclick=()=>{ const m=addMember('sim'); if(m) say(m.name+' 등장!'); };
 function openSheet(id,on){ ['learn','crew'].forEach(x=>{ if(x!==id) $(x).classList.remove('show'); }); $(id).classList.toggle('show',on); document.body.classList.toggle('sheet',on); }
 $('crewBtn').onclick=()=>openSheet('crew',!$('crew').classList.contains('show'));
