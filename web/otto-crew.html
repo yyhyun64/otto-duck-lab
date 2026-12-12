@@ -358,7 +358,6 @@ async function cmd(m,c){ if(m.kind!=='real'||!m.on) return; if(!/^n /.test(c)) l
 
 // ── 연결: JDY-31 클래식 블루투스(SPP) → Web Serial. 오또 한 대 = 포트 하나 ──
 const SPP='00001101-0000-1000-8000-00805f9b34fb';
-const USB_IDS=[0x1a86,0x2341,0x2a03,0x0403,0x10c4,0x067b];   // USB 시리얼 칩: CH340 · 아두이노 · FTDI · CP210x · PL2303. 블루투스 COM 포트를 고르면 열다가 멈춰서 목록에서 뺌
 // 연결이 안 될 때 이유를 쉬운 말로 (OTTO LIVE와 같은 말)
 function whyFail(e,bt){ const m=(e&&e.message)||String(e);
   if(e&&e.name==='NotFoundError') return '포트를 고르지 않았어요.';
@@ -374,7 +373,7 @@ async function connectReal(bt){
       catch(e){ if(e.name==='NotFoundError') throw e; port=await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP]}); } }
     else {   // USB: 전에 허락한 USB 포트가 하나면 목록 없이 바로 씀 (디버그 화면에서 고른 포트도 같이 써요), 아니면 목록에서 USB-SERIAL CH340 (COMx)
       const usb=(await navigator.serial.getPorts()).filter(p=>p.getInfo().usbVendorId&&!crew.some(m=>m.port===p));
-      port=usb.length===1?usb[0]:await navigator.serial.requestPort({filters:USB_IDS.map(usbVendorId=>({usbVendorId}))});   // 목록에 USB 보드만 (블루투스 COM은 안 보이게)
+      port=usb.length===1?usb[0]:await navigator.serial.requestPort({allowedBluetoothServiceClassIds:[SPP]});   // 목록에서 'COMx USB Serial' (블루투스 COM은 고르면 멈춤)
       if('BroadcastChannel' in window){ new BroadcastChannel('wheel-debug').postMessage('connecting'); await new Promise(r=>setTimeout(r,400)); } }   // 바퀴 디버그 화면이 포트를 쥐고 있으면 놓게
     if(crew.some(m=>m.port===port)) throw new Error('이미 크루에 있는 오또예요');
     await port.open({baudRate:9600});

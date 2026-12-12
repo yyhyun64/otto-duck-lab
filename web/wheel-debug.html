@@ -82,7 +82,8 @@ h3{margin:4px 0 0;font-size:14px}
   <div class="grid2">
     <section class="card">
       <h2>손 노래</h2>
-      <div class="row"><button id="songOn" data-c="song on">켜기</button><button id="songOff" data-c="song off">끄기</button><button class="x" data-c="song stop">춤 멈춤</button><button data-c="song">상태 묻기</button></div>
+      <div class="row"><button id="songOn" data-c="song on">켜기</button><button id="songOff">끄기</button><button class="x" data-c="song stop">춤 멈춤</button><button data-c="song">상태 묻기</button></div>
+      <small id="songWarn" class="warn" hidden>⚠ 손 노래가 꺼져 있어요. 로봇에 저장돼서 USB를 빼고 건전지로 켜도 손을 흔들어도 반응이 없어요 → '켜기'</small>
       <div class="row"><small>손 있음 거리</small><input type="range" id="near" min="5" max="30" step="1" value="12"><span class="val" id="nearV">12cm</span></div>
       <small>손이 이 거리 안에 오면 '손 있음'. 센서에 손을 너무 붙이면(2~3cm) 값이 안 나올 수 있어요.</small>
       <h2>노래 바로 틀기 <small>— 손 대신 번호로 (크루 화면 곡 카드 순서)</small></h2>
@@ -111,7 +112,7 @@ h3{margin:4px 0 0;font-size:14px}
       <h2>바퀴</h2>
       <div class="row"><button class="p" data-c="w 1">⬆ 앞</button><button class="p" data-c="b 1">⬇ 뒤</button><button class="p" data-c="l 1">↺ 왼쪽</button><button class="p" data-c="r 1">↻ 오른쪽</button><button class="x" data-c="x">■ 멈춤</button></div>
       <div class="row"><small>최고 속도</small><input type="range" id="vmax" min="10" max="100" step="5" value="10"><span class="val" id="vmaxV">10%</span></div>
-      <small>USB 전원만이면 10~40%. 빠르면 전압이 떨어져 재시작할 수 있어요(위 전압 · 재시작 칸 확인). 건전지를 달면 100%까지.</small>
+      <small>25%보다 낮으면 바퀴(특히 오른쪽)가 '웅' 소리만 내고 안 돌아요 (멈춤 각도에서 2~3도밖에 안 벗어남). 40%면 둘 다 돌아요. USB 전원만이면 40%까지, 빠르면 전압이 떨어져 재시작할 수 있어요(위 전압 · 재시작 칸 확인). 건전지를 달면 100%까지.</small>
       <div class="row"><button data-c="wheels off">바퀴 끄고 고개만</button><button data-c="wheels on">바퀴 켜기</button><button data-c="dist">거리 · 바닥 센서</button><button data-c="show">설정 보기</button></div>
     </section>
 
@@ -161,7 +162,7 @@ async function connect(bt, pick = false) {
       if (usb.length === 1) port = usb[0];
     }
     if (!port) port = bt ? await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP], filters: [{ bluetoothServiceClassId: SPP }] })
-                         : await navigator.serial.requestPort({ filters: [0x1a86,0x2341,0x2a03,0x0403,0x10c4,0x067b].map(usbVendorId => ({ usbVendorId })) });   // USB 보드만 (CH340 · 아두이노 · FTDI · CP210x · PL2303)
+                         : await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] });   // 목록에서 'COMx USB Serial' (블루투스 COM은 고르면 멈춤)
     setStatus('포트 여는 중…');
     if (bc) { bc.postMessage('connecting'); await new Promise(r => setTimeout(r, 400)); }   // 다른 탭이 놓을 시간
     await Promise.race([port.open({ baudRate: 9600 }),
@@ -243,7 +244,7 @@ function onLine(l) {
     return;   // 2초마다 오니 로그에는 안 씀
   }
   if (!inited && /otto_wheel_crew/.test(l)) setStatus('연결 OK · 로봇이 대답해요', 'ok');
-  if ((m = l.match(/손 노래 (켬|끔)/))) { $('songOn').classList.toggle('on', m[1] === '켬'); $('songOff').classList.toggle('on', m[1] === '끔'); }
+  if ((m = l.match(/손 노래 (켬|끔)/))) { $('songOn').classList.toggle('on', m[1] === '켬'); $('songOff').classList.toggle('on', m[1] === '끔'); $('songWarn').hidden = m[1] === '켬'; }
   if ((m = l.match(/손을 (\d+)cm 안에/))) { $('near').value = m[1]; $('nearV').textContent = m[1] + 'cm'; }
   if ((m = l.match(/지금 (듣는 중|화면 기다림|화면이 지휘|4박 세는 중|혼자 춤)/))) $('sState').textContent = STATES[STATE_TEXT[m[1]]];
   if ((m = l.match(/고개 영점 (-?\d+)/))) { trim = +m[1]; showTrim(); }
@@ -256,6 +257,8 @@ function onLine(l) {
 
 // ── 조작 ──
 document.addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) send(b.dataset.c); });
+// 손 노래 끄기는 로봇에 저장됨 (USB를 빼도 꺼진 채) → 한 번 더 물어봄. 춤만 멈추려면 '춤 멈춤'
+$('songOff').onclick = () => { if (confirm('손 노래를 끄면 로봇에 저장돼서, USB를 빼고 건전지로 켜도 손 흔들기가 안 돼요.\n춤만 멈추려면 \'춤 멈춤\'을 누르세요. 그래도 끌까요?')) send('song off'); };
 $('sendb').onclick = () => { const c = $('cmd').value.trim(); if (c) { send(c); $('cmd').value = ''; } };
 $('cmd').onkeydown = e => { if (e.key === 'Enter') $('sendb').click(); };
 $('near').oninput = () => $('nearV').textContent = $('near').value + 'cm';
